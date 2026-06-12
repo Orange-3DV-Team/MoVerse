@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MoVerse — Real-Time Video World Modeling with Panoramic Gaussian Scaffold</title>
+  <meta name="description" content="MoVerse builds a navigable 3D world from a single narrow-field-of-view image and renders interactive video in real time on a single RTX 4090.">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&display=swap">
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+
+  <!-- Page-wide background canvas — fixed, follows scroll -->
+  <canvas id="code-rain"></canvas>
+
+  <!-- ============================================================
+       HERO
+       ============================================================ -->
+  <section class="hero">
+    <div class="hero-inner">
+      <div class="hero-title-row">
+      <img class="hero-logo" src="assets/moverse_icon.png" alt="MoVerse logo">
+      <h1 class="hero-title" data-glitch="MoVerse">MoVerse</h1>
+    </div>
+      <p class="hero-subtitle">Real-Time Video World Modeling with Panoramic Gaussian Scaffold</p>
+      <p class="hero-team">Orange Team, Youku Moku-Lab, HUJING Digital Media & Entertainment Group</p>
+
+      <p class="hero-authors">
+        <a href="https://youngat19.github.io/" target="_blank"><span>Yang Zhou</span></a>
+        <span>Ziheng Wang</span>
+        <span>Yuqin Lu</span>
+        <a href="https://scholar.google.com/citations?user=lF0WieAAAAAJ&hl=zh-CN" target="_blank"><span>Haofeng Liu</span></a>
+        <span>Jun Liang</span>
+        <span>Shengfeng He</span>
+        <span>Jing Li</span>
+      </p>
+
+      <nav class="hero-links">
+        <a class="btn" href="https://arxiv.org/abs/2606.13376" target="_blank" rel="noopener">[ arXiv ]</a>
+        <a class="btn" href="https://github.com/Orange-3DV-Team/MoVerse" target="_blank" rel="noopener">[ Code ]</a>
+      </nav>
+
+      <!-- <div class="hero-tagline">
+        <span class="prompt">$</span>
+        <span>moverse --input single_image.jpg --output navigable_world/</span>
+        <span class="cursor"></span>
+      </div> -->
+
+      <div class="hv-terminal">
+        <div class="hv-terminal-bar">
+          <span class="hv-dot"></span>
+          <span class="hv-terminal-title">One image. One world. Real time.</span>
+        </div>
+        <div class="hv-terminal-body">
+          <div class="hv-line">
+            <span class="hv-prompt">❯</span>
+            <span class="hv-cmd">moverse --input single_image.jpg --output navigable_world/</span>
+          </div>
+          <div class="hv-output">
+            <div class="hv-step active"><span class="spinner">⠋</span> Generating 360° panorama...</div>
+            <div class="hv-step dim">○ Building 3D panoramic Gaussian scaffold</div>
+            <div class="hv-step dim">○ Rendering navigable world</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- <p class="hero-tldr"> One image. One world. Real time.</p> -->
+
+      <div class="switch-console">
+        <div class="joycon joycon-left">
+          <div class="jc-stick"></div>
+          <div class="jc-dpad">
+            <div class="dpad-plus dpad-outer"></div>
+            <div class="dpad-plus dpad-outer-fill"></div>
+            <div class="dpad-plus dpad-inner"></div>
+            <div class="dpad-plus dpad-inner-fill"></div>
+            <span class="dpad-dir dpad-up"></span>
+            <span class="dpad-dir dpad-down"></span>
+            <span class="dpad-dir dpad-left"></span>
+            <span class="dpad-dir dpad-right"></span>
+          </div>
+          <span class="jc-pill">−</span>
+        </div>
+        <div class="switch-screen">
+          <div class="terminal">
+            <div class="terminal-bar">
+              <span class="terminal-title">~/moverse.mp4</span>
+            </div>
+            <div class="terminal-body">
+              <video id="hero-video" autoplay loop muted playsinline preload="metadata"
+                     poster="assets/poster/moverse.svg"
+                     data-src-mp4="assets/videos/moverse.mp4"></video>
+              <div class="video-placeholder" data-fallback-for="hero-video"></div>
+            </div>
+          </div>
+        </div>
+        <div class="joycon joycon-right">
+          <div class="jc-faces">
+            <span class="jc-face">X</span>
+            <span class="jc-face">Y</span>
+            <span class="jc-face">A</span>
+            <span class="jc-face">B</span>
+          </div>
+          <div class="jc-stick"></div>
+          <span class="jc-pill">+</span>
+        </div>
+      </div>
+  </section>
+
+  <!-- ============================================================
+       01  PIPELINE
+       ============================================================ -->
+  <section class="section" id="pipeline" style="padding-top:var(--gap-lg)">
+    <header class="section-head">
+      <span class="prompt">&gt;</span>
+      <span class="title">01_PIPELINE</span>
+      <span class="meta">overview</span>
+    </header>
+
+    <p class="intro">
+      Given a single narrow-field-of-view image, MoVerse separates world construction from observation rendering.
+      Stages I and II build a reusable panoramic 3D Gaussian scaffold offline; Stage III translates scaffold renderings
+      along user-specified camera trajectories into photorealistic video at <strong>8 FPS on a single RTX 4090</strong>.
+    </p>
+
+    <div class="pipeline-figure">
+      <img src="assets/pipeline_overview.png" alt="MoVerse pipeline: (a) Panoramic Generation → (b) Gaussian Generation & Rendering → (c) Autoregressive Video Refinement">
+      <div class="pipeline-flow">
+        <div class="node"><strong>INPUT</strong>NFOV image</div>
+        <div class="arrow">→</div>
+        <div class="node"><strong>STAGE_I</strong>Panorama generation</div>
+        <div class="arrow">→</div>
+        <div class="node"><strong>STAGE_II</strong>3DGS scaffold</div>
+        <div class="arrow">→</div>
+        <div class="node"><strong>STAGE_III</strong>Video render</div>
+        <div class="arrow">→</div>
+        <div class="node"><strong>OUTPUT</strong>Real-time roam</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       02  ROAMING — main gallery
+       ============================================================ -->
+  <section class="section" id="roaming">
+    <header class="section-head">
+      <span class="prompt">&gt;</span>
+      <span class="title">02_ROAMING</span>
+      <span class="meta">interactive scenes / real-time output</span>
+    </header>
+
+    <p class="intro">
+      Select a scene below and watch MoVerse turn a single input photograph into a free-roaming
+      video walkthrough. The camera trajectory is user-controlled; the scaffold keeps geometry
+      consistent across revisits, while the causal renderer streams temporally coherent frames in real time.
+    </p>
+
+    <!-- Two-column layout: scene list | video player -->
+    <div class="roam-layout">
+      <!-- Left: scrollable scene list -->
+      <div class="roam-sidebar" id="roam-grid">
+        <button class="roam-item active" data-scene="alcove" data-cat="indoor" data-mp4="assets/videos/roam/alcove.mp4" data-input="assets/inputs/roam/alcove.png">
+          <img src="assets/inputs/roam/alcove.png" alt="alcove"><span class="roam-item-name">alcove</span>
+        </button>
+        <button class="roam-item" data-scene="alley" data-cat="outdoor" data-mp4="assets/videos/roam/alley2.mp4" data-input="assets/inputs/roam/alley2.png">
+          <img src="assets/inputs/roam/alley2.png" alt="alley"><span class="roam-item-name">alley</span>
+        </button>
+        <button class="roam-item" data-scene="battlefield" data-cat="outdoor" data-mp4="assets/videos/roam/battlefield.mp4" data-input="assets/inputs/roam/battlefield.png">
+          <img src="assets/inputs/roam/battlefield.png" alt="battlefield"><span class="roam-item-name">battlefield</span>
+        </button>
+        <button class="roam-item" data-scene="cafe" data-cat="outdoor" data-mp4="assets/videos/roam/cafe.mp4" data-input="assets/inputs/roam/cafe.jpg">
+          <img src="assets/inputs/roam/cafe.jpg" alt="cafe"><span class="roam-item-name">cafe</span>
+        </button>
+        <button class="roam-item" data-scene="colosseum" data-cat="outdoor" data-mp4="assets/videos/roam/colosseum.mp4" data-input="assets/inputs/roam/colosseum.png">
+          <img src="assets/inputs/roam/colosseum.png" alt="colosseum"><span class="roam-item-name">colosseum</span>
+        </button>
+        <button class="roam-item" data-scene="comic" data-cat="outdoor" data-mp4="assets/videos/roam/comic.mp4" data-input="assets/inputs/roam/comic.png">
+          <img src="assets/inputs/roam/comic.png" alt="comic"><span class="roam-item-name">comic</span>
+        </button>
+        <button class="roam-item" data-scene="cyber" data-cat="outdoor" data-mp4="assets/videos/roam/cyber.mp4" data-input="assets/inputs/roam/cyber.png">
+          <img src="assets/inputs/roam/cyber.png" alt="cyber"><span class="roam-item-name">cyber</span>
+        </button>
+        <button class="roam-item" data-scene="desert" data-cat="indoor" data-mp4="assets/videos/roam/desert.mp4" data-input="assets/inputs/roam/desert.png">
+          <img src="assets/inputs/roam/desert.png" alt="desert"><span class="roam-item-name">desert</span>
+        </button>
+        <button class="roam-item" data-scene="farm" data-cat="outdoor" data-mp4="assets/videos/roam/farm2.mp4" data-input="assets/inputs/roam/farm2.jpg">
+          <img src="assets/inputs/roam/farm2.jpg" alt="farm"><span class="roam-item-name">farm</span>
+        </button>
+        <button class="roam-item" data-scene="ghibli_long" data-cat="outdoor" data-mp4="assets/videos/roam/ghibli_long.mp4" data-input="assets/inputs/roam/ghibli_long.jpg">
+          <img src="assets/inputs/roam/ghibli_long.jpg" alt="ghibli_long"><span class="roam-item-name">ghibli</span>
+        </button>
+        <button class="roam-item" data-scene="lantern" data-cat="indoor" data-mp4="assets/videos/roam/lantern.mp4" data-input="assets/inputs/roam/lantern.png">
+          <img src="assets/inputs/roam/lantern.png" alt="lantern"><span class="roam-item-name">lantern</span>
+        </button>
+        <button class="roam-item" data-scene="moongarden" data-cat="indoor" data-mp4="assets/videos/roam/moongarden.mp4" data-input="assets/inputs/roam/moongarden.png">
+          <img src="assets/inputs/roam/moongarden.png" alt="moongarden"><span class="roam-item-name">moongarden</span>
+        </button>
+        <button class="roam-item" data-scene="palace" data-cat="outdoor" data-mp4="assets/videos/roam/palace.mp4" data-input="assets/inputs/roam/palace.png">
+          <img src="assets/inputs/roam/palace.png" alt="palace"><span class="roam-item-name">palace</span>
+        </button>
+        <button class="roam-item" data-scene="paper" data-cat="indoor" data-mp4="assets/videos/roam/paper.mp4" data-input="assets/inputs/roam/paper.png">
+          <img src="assets/inputs/roam/paper.png" alt="paper"><span class="roam-item-name">paper</span>
+        </button>
+        <button class="roam-item" data-scene="pyramid" data-cat="outdoor" data-mp4="assets/videos/roam/pyramid.mp4" data-input="assets/inputs/roam/pyramid.png">
+          <img src="assets/inputs/roam/pyramid.png" alt="pyramid"><span class="roam-item-name">pyramid</span>
+        </button>
+        <button class="roam-item" data-scene="rome" data-cat="outdoor" data-mp4="assets/videos/roam/rome.mp4" data-input="assets/inputs/roam/rome.jpeg">
+          <img src="assets/inputs/roam/rome.jpeg" alt="rome"><span class="roam-item-name">rome</span>
+        </button>
+        <button class="roam-item" data-scene="space" data-cat="outdoor" data-mp4="assets/videos/roam/space.mp4" data-input="assets/inputs/roam/space.png">
+          <img src="assets/inputs/roam/space.png" alt="space"><span class="roam-item-name">space</span>
+        </button>
+        <button class="roam-item" data-scene="throne" data-cat="indoor" data-mp4="assets/videos/roam/throne.mp4" data-input="assets/inputs/roam/throne.png">
+          <img src="assets/inputs/roam/throne.png" alt="throne"><span class="roam-item-name">throne</span>
+        </button>
+        <button class="roam-item" data-scene="villa" data-cat="outdoor" data-mp4="assets/videos/roam/villa2.mp4" data-input="assets/inputs/roam/villa2.png">
+          <img src="assets/inputs/roam/villa2.png" alt="villa"><span class="roam-item-name">villa</span>
+        </button>
+        <button class="roam-item" data-scene="village" data-cat="outdoor" data-mp4="assets/videos/roam/village2.mp4" data-input="assets/inputs/roam/village2.png">
+          <img src="assets/inputs/roam/village2.png" alt="village"><span class="roam-item-name">village</span>
+        </button>
+      </div>
+
+      <!-- Right: video player -->
+      <div class="roam-player">
+        <div class="terminal">
+          <div class="terminal-bar">
+            <span class="terminal-dots">
+              <span class="red"></span>
+              <span class="yellow"></span>
+              <span class="green"></span>
+            </span>
+            <span class="terminal-title" id="roam-terminal-title">~/roam/alcove.mp4</span>
+          </div>
+          <div class="terminal-body">
+            <video
+              id="featured-video"
+              autoplay loop muted playsinline preload="metadata"
+              poster="assets/poster/featured.svg">
+            </video>
+            <div class="video-placeholder" data-fallback-for="featured-video"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       03  PANORAMA — Stage I
+       ============================================================ -->
+  <section class="section" id="panorama">
+    <header class="section-head">
+      <span class="prompt">&gt;</span>
+      <span class="title">03_PANORAMA</span>
+      <span class="meta">stage I — single image → 360° ERP</span>
+    </header>
+
+    <p class="intro">
+      Stage I expands the input image into a gravity-aligned, horizontally periodic 360° panorama
+      with topology-aware latent diffusion. The resulting panorama is the omnidirectional evidence
+      that the 3D scaffold lifts.
+    </p>
+
+    <!-- Three-column demo: Input | ERP Panorama | Interactive 360° Viewer -->
+    <div class="terminal">
+      <div class="terminal-bar">
+        <span class="terminal-dots"><span class="red"></span><span class="yellow"></span><span class="green"></span></span>
+        <span class="terminal-title" id="pano-terminal-title">~/panorama/bridge — input → 360° ERP → interactive viewer</span>
+      </div>
+      <div class="pano-demo">
+        <!-- Left: Input NFOV -->
+        <div class="pano-demo-col pano-demo-input">
+          <div class="pano-demo-frame">
+            <img id="pano-input-img" src="assets/inputs/nfov/scene01_input.png" alt="input NFOV image">
+          </div>
+        </div>
+
+        <!-- Center: Generated ERP Panorama -->
+        <div class="pano-demo-col pano-demo-erp">
+          <div class="pano-demo-frame">
+            <img id="pano-erp-img" src="assets/panos/scene01_pano_bridge.png" alt="generated ERP panorama">
+          </div>
+        </div>
+
+        <!-- Right: Interactive 360° Viewer -->
+        <div class="pano-demo-col pano-demo-viewer">
+          <div class="pano-demo-frame">
+            <div id="pano-viewer-container" class="pano-viewer-wrap">
+              <div id="pano-viewer-hint" class="pano-viewer-hint">
+                <span>↔ drag to explore</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scene selector thumbnails -->
+    <div class="pano-selector" id="pano-selector">
+      <button class="pano-thumb active"
+              data-input="assets/inputs/nfov/scene01_input.png"
+              data-pano="assets/panos/scene01_pano_bridge.png"
+              data-name="bridge">
+        <img src="assets/inputs/nfov/scene01_input.png" alt="bridge">
+        <span class="pano-thumb-name">bridge</span>
+      </button>
+      <button class="pano-thumb"
+              data-input="assets/inputs/nfov/scene02_input.png"
+              data-pano="assets/panos/scene02_pano_arcade.png"
+              data-name="arcade">
+        <img src="assets/inputs/nfov/scene02_input.png" alt="arcade">
+        <span class="pano-thumb-name">arcade</span>
+      </button>
+      <button class="pano-thumb"
+              data-input="assets/inputs/nfov/scene04_input.png"
+              data-pano="assets/panos/scene04_pano_school.png"
+              data-name="school">
+        <img src="assets/inputs/nfov/scene04_input.png" alt="school">
+        <span class="pano-thumb-name">school</span>
+      </button>
+      <button class="pano-thumb"
+              data-input="assets/inputs/nfov/scene06_input.png"
+              data-pano="assets/panos/scene06_pano_plaza.png"
+              data-name="plaza">
+        <img src="assets/inputs/nfov/scene06_input.png" alt="plaza">
+        <span class="pano-thumb-name">plaza</span>
+      </button>
+      <button class="pano-thumb"
+              data-input="assets/inputs/nfov/scene12_input.png"
+              data-pano="assets/panos/scene12_pano_cottage.png"
+              data-name="cottage">
+        <img src="assets/inputs/nfov/scene12_input.png" alt="cottage">
+        <span class="pano-thumb-name">cottage</span>
+      </button>
+      <button class="pano-thumb"
+              data-input="assets/inputs/nfov/scene17_input.png"
+              data-pano="assets/panos/scene17_pano_japan.png"
+              data-name="sakura">
+        <img src="assets/inputs/nfov/scene17_input.png" alt="sakura">
+        <span class="pano-thumb-name">sakura</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       04  SCAFFOLD — Stage II
+       ============================================================ -->
+  <section class="section" id="scaffold">
+    <header class="section-head">
+      <span class="prompt">&gt;</span>
+      <span class="title">04_SCAFFOLD</span>
+      <span class="meta">stage II — panorama → 3D Gaussian scaffold</span>
+    </header>
+
+    <p class="intro">
+      Stage II lifts the panorama into a panoramic 3D Gaussian scaffold using feed-forward residual prediction
+      in angular–inverse-depth space. The scaffold is a persistent, splattable scene asset and is what the
+      video renderer in Stage III conditions on along the user-specified trajectory.
+    </p>
+
+    <div class="roam-layout">
+      <!-- Left: scrollable scene list -->
+      <div class="scaffold-grid-panel" id="scaffold-selector">
+        <button class="scaffold-tile active"
+                data-ply="assets/splats/alcove.ply"
+                data-name="alcove">
+          <img src="assets/inputs/splats/alcove.png" alt="alcove">
+          <span class="scaffold-tile-name">alcove</span>
+        </button>
+        <button class="scaffold-tile"
+                data-ply="assets/splats/colosseum.ply"
+                data-name="colosseum">
+          <img src="assets/inputs/splats/colosseum.png" alt="colosseum">
+          <span class="scaffold-tile-name">colosseum</span>
+        </button>
+        <button class="scaffold-tile"
+                data-ply="assets/splats/farm.ply"
+                data-name="farm">
+          <img src="assets/inputs/splats/farm.png" alt="farm">
+          <span class="scaffold-tile-name">farm</span>
+        </button>
+        <button class="scaffold-tile"
+                data-ply="assets/splats/paper.ply"
+                data-name="paper">
+          <img src="assets/inputs/splats/paper.png" alt="paper">
+          <span class="scaffold-tile-name">paper</span>
+        </button>
+      </div>
+
+      <!-- Right: splat viewer -->
+      <div class="roam-player">
+        <div class="terminal">
+          <div class="terminal-bar">
+            <span class="terminal-dots">
+              <span class="red"></span>
+              <span class="yellow"></span>
+              <span class="green"></span>
+            </span>
+            <span class="terminal-title" id="scaffold-terminal-title">~/scaffold/alcove.ply — drag to rotate, scroll to zoom</span>
+          </div>
+          <iframe id="splat-viewer-stage2"
+                  data-src="splat-viewer-spark.html?url=assets/splats/alcove.ply"
+                  style="width:100%; aspect-ratio:16/9; border:none; display:block;"
+                  allow="autoplay"></iframe>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       05  CITE
+       ============================================================ -->
+  <section class="section" id="cite">
+    <header class="section-head">
+      <span class="prompt">&gt;</span>
+      <span class="title">05_CITE</span>
+      <span class="meta">bibtex</span>
+    </header>
+
+    <div class="bibtex">
+      <button class="copy-btn" type="button" data-copy-target="bibtex-body">COPY</button>
+<code id="bibtex-body">@article{moverse2026,
+  title   = {MoVerse: Real-Time Video World Modeling with Panoramic Gaussian Scaffold},
+  author  = {Yang Zhou, Ziheng Wang, Yuqin Lu, Haofeng Liu, Jun Liang, Shengfeng He, and Jing Li},
+  journal = {arXiv preprint arXiv:2606.13376},
+  year    = {2026}
+}</code>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       FOOTER
+       ============================================================ -->
+  <footer>
+    <pre class="ascii">// ─────────────────────────────────────────────────────────────── //</pre>
+    <div>© 2026 MoVerse Authors</div>
+    <div class="easter">// powered by Wan2.1 and too much coffee</div>
+  </footer>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./scripts/three.module.js"
+    }
+  }
+  </script>
+  <script src="scripts/code-rain.js"></script>
+  <script src="scripts/lazy-video.js"></script>
+  <script src="scripts/glitch.js"></script>
+  <script type="module" src="scripts/pano-viewer.js"></script>
+</body>
+</html>

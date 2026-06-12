@@ -1,0 +1,139 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3DGS Viewer — Spark</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #080c18; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  #loading {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 8px;
+    color: #00ff41; font-family: 'JetBrains Mono', monospace;
+    font-size: 14px; letter-spacing: 2px;
+    background: #080c18; z-index: 10;
+    transition: opacity 0.6s;
+  }
+  #loading.done { opacity: 0; pointer-events: none; }
+  #controls-hint {
+    position: absolute; bottom: 12px; right: 12px;
+    color: #6fa86f; font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    background: rgba(0,0,0,0.7); padding: 6px 10px;
+    border: 1px solid #1a3a1a; border-radius: 3px; pointer-events: none; z-index: 20;
+  }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./scripts/three.module.js",
+    "three/addons/controls/OrbitControls.js": "./scripts/OrbitControls.js",
+    "three/addons/postprocessing/Pass.js": "./scripts/Pass.js",
+    "@sparkjsdev/spark": "./scripts/spark.module.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="loading">> LOADING_GAUSSIAN_SCAFFOLD...</div>
+<div id="controls-hint">drag: rotate | scroll: zoom | right-drag: pan</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
+
+const params = new URLSearchParams(window.location.search);
+const plyUrl = params.get("url") || "assets/splats/hillside.ply";
+const loadingEl = document.getElementById("loading");
+
+// Renderer
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x080c18);
+document.body.appendChild(renderer.domElement);
+
+// Scene
+const scene = new THREE.Scene();
+
+// Camera — FOV derived from PLY intrinsic: fy=1073.3, h=960 → ~48°
+const camera = new THREE.PerspectiveCamera(
+  48, window.innerWidth / window.innerHeight, 0.001, 1000
+);
+camera.position.set(0, 0, 0);
+
+// OrbitControls
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.12;
+controls.rotateSpeed = 0.8;
+controls.zoomSpeed = 1.2;
+controls.panSpeed = 0.8;
+controls.target.set(0, 0, -1);
+
+// Spark renderer
+const spark = new SparkRenderer({ renderer });
+scene.add(spark);
+
+// Load the splat
+// lod: true enables Spark 2.0 LoD — builds a splat tree in a background
+// WebWorker so a coarse version renders almost instantly while detail fills in.
+console.log("[spark] Creating SplatMesh, url:", plyUrl);
+
+const splatMesh = new SplatMesh({
+  url: plyUrl,
+  lod: true,
+  onProgress: (event) => {
+    console.log("[spark] onProgress", event.loaded, "/", event.total);
+    const pct = event.total > 0
+      ? Math.round((event.loaded / event.total) * 100) + "%"
+      : (event.loaded / 1024 / 1024).toFixed(1) + " MB";
+    loadingEl.textContent = `> LOADING... ${pct}`;
+  },
+  onLoad: (mesh) => {
+    console.log("[spark] onLoad fired, numSplats:", mesh.numSplats);
+    loadingEl.classList.add("done");
+  },
+});
+splatMesh.quaternion.set(1, 0, 0, 0);
+scene.add(splatMesh);
+
+// Fallback: use the initialized Promise
+splatMesh.initialized.then((mesh) => {
+  console.log("[spark] initialized resolved, numSplats:", mesh.numSplats);
+  loadingEl.classList.add("done");
+
+  try {
+    // PLY extrinsic is identity → camera at origin, looking toward -Z
+    // Keep camera at origin, just set controls target slightly ahead
+    camera.position.set(0, 0, 0);
+    controls.target.set(0, 0, -1);
+    controls.update();
+  } catch (e) {
+    console.warn("[spark] Auto-center failed:", e);
+  }
+}).catch((err) => {
+  console.error("[spark] initialized rejected:", err);
+  loadingEl.textContent = "> ERROR: " + err.message;
+});
+
+// Resize
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Animate
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
